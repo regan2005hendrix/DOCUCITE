@@ -34,7 +34,7 @@ Live deployment: **[https://docucite-rag.vercel.app](https://docucite-rag.vercel
 - **Direct-to-Storage Uploads:** The browser requests a short-lived signed upload URL (`POST /uploads/sign`), uploads directly to the private Supabase `documents` bucket (up to 20 MB), and triggers `POST /ingest`.
 - **Format-Specific Parsing:**
   - **Spreadsheets & CSV (`.xlsx`, `.xls`, `.csv`):** Converts rows into structured `Row <N>: Col = Val | ...` lines with sheet metadata, ignoring trailing blank rows and decoding Windows-1252 CSVs cleanly.
-  - **Documents (`.pdf`, `.docx`, `.txt`, `.md`):** Extracts PDF pages, Word paragraphs + tables, and Markdown sections (ignoring `#` comments inside code fences), rejecting password-protected or image-only scanned PDFs with clear error messages.
+  - **Documents (`.pdf`, `.docx`, `.txt`, `.md`):** Extracts Word paragraphs + tables, Markdown sections (ignoring `#` comments inside code fences), and PDFs using a **Hybrid Format-Aware + Gemini Vision fallback** (`pypdf` for clean text PDFs, automatic Gemini Vision OCR for scanned/image PDFs up to 25 pages). Password-protected PDFs are rejected with clear error messages.
 - **Deferred Embeddings Fallback:** Files up to `45` chunks (`EAGER_EMBED_LIMIT`) are eagerly embedded with normalized 768-d `gemini-embedding-001` vectors. Larger files (up to `3,000` chunks) or free-tier `429` quota hits store chunks with `embedded: false` and seamlessly fall back to lexical + on-demand semantic retrieval at query time.
 
 ### 3. Accurate Tabular RAG, Aggregations & Wide-Sheet Optimization (`backend/records.py`)

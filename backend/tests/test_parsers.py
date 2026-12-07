@@ -147,3 +147,27 @@ def test_large_text_document_compacts_below_chunk_limit():
 
     assert 100 <= len(chunks) <= 500
     assert all(len(c.content) <= 5600 for c in chunks)
+
+
+def test_scanned_pdf_uses_gemini_vision_fallback():
+    from types import SimpleNamespace
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    buf = io.BytesIO()
+    writer.write(buf)
+    blank_pdf = buf.getvalue()
+
+    class FakeVisionAI:
+        class Models:
+            def generate_content(self, model, contents, config):
+                return SimpleNamespace(text="[[PAGE 1]]\nVendor = Kirana Mart | Total = 4500 INR")
+
+        models = Models()
+
+    chunks = parsers.parse_file("scanned_invoice.pdf", blank_pdf, ai=FakeVisionAI())
+    assert len(chunks) == 1
+    assert chunks[0].location_label == "Page 1"
+    assert chunks[0].metadata["ocr"] is True
+    assert "4500 INR" in chunks[0].content

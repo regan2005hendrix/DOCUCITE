@@ -77,7 +77,7 @@ RAG/
 
 ### B. Document Upload & Ingestion (`POST /uploads/sign` -> `POST /ingest`)
 1. Browser requests a short-lived signed upload URL from `POST /uploads/sign` and uploads directly to the private Supabase Storage `documents` bucket (max `20 MB`).
-2. `POST /ingest` downloads the file, parses it via `parsers.parse_file()` (max `3,000` chunks), and embeds chunks with `gemini-embedding-001` if `len(chunks) <= 45` (`EAGER_EMBED_LIMIT`).
+2. `POST /ingest` downloads the file, parses it via `parsers.parse_file(file_name, raw, ai=ai)` (max `3,000` chunks; PDFs use fast `pypdf` extraction with automatic **Gemini Vision OCR fallback** for scanned/image PDFs up to `25` pages), and embeds chunks with `gemini-embedding-001` if `len(chunks) <= 45` (`EAGER_EMBED_LIMIT`).
 3. If `len(chunks) > 45` or Gemini returns `429` quota exhaustion, chunks are still saved in `document_chunks` with `DEFERRED_EMBEDDING` and `metadata.embedded = false` so lexical/deferred search still works immediately.
 
 ### C. Hybrid RAG & Tabular Intelligence (`POST /ask`)

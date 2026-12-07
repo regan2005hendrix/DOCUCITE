@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import math
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Iterable
 
 from docx import Document
 from openpyxl import load_workbook
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 SUPPORTED = {"pdf", "xlsx", "xls", "csv", "docx", "txt", "md"}
 
@@ -135,7 +136,61 @@ def _compact_chunks(chunks: list[Chunk], target_max_chars: int = 5500) -> list[C
     return compacted
 
 
-def parse_file(name: str, data: bytes) -> list[Chunk]:
+VISION_PAGE_LIMIT = 25
+
+
+def _extract_pdf_with_vision(ai, reader: PdfReader, data: bytes) -> list[Chunk]:
+    from google.genai import types
+
+    pdf_bytes = data
+    if len(reader.pages) > VISION_PAGE_LIMIT:
+        writer = PdfWriter()
+        for page in reader.pages[:VISION_PAGE_LIMIT]:
+            writer.add_page(page)
+        buf = io.BytesIO()
+        writer.write(buf)
+        pdf_bytes = buf.getvalue()
+
+    prompt = (
+        "Extract all readable text, headings, and tables from this PDF accurately. "
+        "Prefix each page with [[PAGE N]] (where N is the 1-based page number). "
+        "Format tables cleanly as `Header = Value | ...` rows or Markdown tables so nothing is lost. "
+        "Do not summarize or invent text."
+    )
+    primary = os.getenv("GEMINI_CHAT_MODEL", "gemini-3-flash-preview")
+    result = None
+    for model in dict.fromkeys((primary, "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash")):
+        try:
+            result = ai.models.generate_content(
+                model=model,
+                contents=[
+                    types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
+                    prompt,
+                ],
+                config=types.GenerateContentConfig(temperature=0),
+            )
+            break
+        except Exception:
+            continue
+    raw_text = (getattr(result, "text", None) or "").strip()
+    if not raw_text:
+        return []
+
+    out: list[Chunk] = []
+    page_blocks = re.split(r"\[\[PAGE\s+(\d+)\]\]", raw_text)
+    if len(page_blocks) >= 3:
+        for idx in range(1, len(page_blocks), 2):
+            page_num = int(page_blocks[idx])
+            body = page_blocks[idx + 1] if idx + 1 < len(page_blocks) else ""
+            for part in windows(body):
+                out.append(Chunk(part, f"Page {page_num}", {"page_number": page_num, "ocr": True}))
+    else:
+        for part in windows(raw_text):
+            out.append(Chunk(part, "Page 1 (Vision OCR)", {"page_number": 1, "ocr": True}))
+    return out
+
+
+def parse_file(name: str, data: bytes, ai=None) -> list[Chunk]:
     ext = Path(name).suffix.lower().lstrip(".")
     if ext not in SUPPORTED:
         raise ValueError("Unsupported format. Use PDF, Excel, CSV, Word, TXT, or Markdown.")
@@ -144,9 +199,15 @@ def parse_file(name: str, data: bytes) -> list[Chunk]:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
             raise ValueError("Password-protected PDFs are not supported.")
-        for page_number, page in enumerate(reader.pages, 1):
-            for part in windows(page.extract_text() or ""):
+        page_texts = [(page_number, (page.extract_text() or "").strip()) for page_number, page in enumerate(reader.pages, 1)]
+        has_scanned_pages = any(len(txt) < 25 for _, txt in page_texts)
+        for page_number, txt in page_texts:
+            for part in windows(txt):
                 chunks.append(Chunk(part, f"Page {page_number}", {"page_number": page_number}))
+        if ai is not None and (not chunks or (has_scanned_pages and len(reader.pages) <= VISION_PAGE_LIMIT)):
+            vision_chunks = _extract_pdf_with_vision(ai, reader, data)
+            if vision_chunks:
+                chunks = vision_chunks
     elif ext in {"xlsx", "xls"}:
         book = None
         try:

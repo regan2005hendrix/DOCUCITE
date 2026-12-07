@@ -240,7 +240,7 @@ def ingest_storage(payload: IngestRequest, user_id: str):
         if len(raw) > MAX_BYTES:
             raise HTTPException(413, "File exceeds 20 MB")
         try:
-            chunks = parse_file(file_name, raw)
+            chunks = parse_file(file_name, raw, ai=ai)
         except Exception as exc:
             # Parser errors should be actionable without exposing stack traces.
             raise HTTPException(422, f"Could not extract readable content: {exc}") from exc
