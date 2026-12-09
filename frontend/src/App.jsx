@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
+import { Analytics } from '@vercel/analytics/react'
 import {
   ArrowRight,
   BookOpenText,
@@ -1166,6 +1167,7 @@ export default function App() {
           </div>
         </div>
       </main>
+      <Analytics />
     </div>
   )
 }
