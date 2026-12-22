@@ -222,7 +222,9 @@ export default function App() {
       throw new Error(data.detail || 'Session expired. Please sign in again.')
     }
     if (!res.ok) {
-      throw new Error(data.detail || `Request failed (${res.status})`)
+      const err = new Error(data.detail || `Request failed (${res.status})`)
+      err.status = res.status
+      throw err
     }
     return data
   }
@@ -482,15 +484,22 @@ export default function App() {
   }
 
   async function removeDoc(doc) {
-    if (!window.confirm(`Delete ${doc.file_name} and its indexed content?`)) return
-    setBusy('Deleting document…')
+    if (busy || !window.confirm(`Delete ${doc.file_name} and its indexed content?`)) return
+    const prevDocs = documents
+    setDocuments((curr) => curr.filter((d) => d.id !== doc.id))
+    setChats((curr) =>
+      curr.map((c) => ({
+        ...c,
+        documentIds: (c.documentIds || []).filter((id) => id !== doc.id),
+      }))
+    )
+    setError('')
     try {
       await api(`/documents/${doc.id}`, { method: 'DELETE' })
-      await refresh()
     } catch (e) {
+      if (e.status === 404) return
+      setDocuments(prevDocs)
       setError(e.message)
-    } finally {
-      setBusy('')
     }
   }
 

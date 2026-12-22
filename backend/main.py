@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
@@ -320,24 +320,29 @@ async def documents(user_id: str = Depends(require_auth)):
 
 
 @app.delete("/documents/{document_id}")
-async def delete_document(document_id: uuid.UUID, user_id: str = Depends(require_auth)):
+async def delete_document(
+    document_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    user_id: str = Depends(require_auth),
+):
     db, _ = services()
 
     def remove():
-        rows = (
+        deleted_rows = (
             db.table("documents")
-            .select("storage_path")
+            .delete()
             .eq("id", str(document_id))
             .eq("user_id", user_id)
             .execute()
             .data
         )
-        if not rows:
+        if not deleted_rows:
             raise HTTPException(404, "Document not found")
-        db.table("documents").delete().eq("id", str(document_id)).eq("user_id", user_id).execute()
-        cleanup_storage(db, rows[0]["storage_path"])
+        return deleted_rows[0].get("storage_path")
 
-    await asyncio.to_thread(remove)
+    storage_path = await asyncio.to_thread(remove)
+    if storage_path:
+        background_tasks.add_task(cleanup_storage, db, storage_path)
     return {"status": "deleted", "document_id": str(document_id)}
 
 

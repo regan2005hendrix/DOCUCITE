@@ -119,9 +119,10 @@ class FakeQuery:
             return SimpleNamespace(data=upserted)
         if self._op == "delete":
             self.events.append(f"db_delete:{self.table_name}")
+            deleted = [r for r in rows if self._matches(r)]
             kept = [r for r in rows if not self._matches(r)]
             self.tables[self.table_name] = kept
-            return SimpleNamespace(data=[])
+            return SimpleNamespace(data=deleted)
         return SimpleNamespace(data=[])
 
 
