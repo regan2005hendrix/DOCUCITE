@@ -220,3 +220,20 @@ def test_aggregation_with_entity_token_filters_wide_sheet_under_char_budget():
     assert len(sources) == 3
     assert [s["row_number"] for s in sources] == [5, 42, 188]
 
+
+def test_multi_file_aggregation_keeps_total_rows_and_interleaves_fairly():
+    pad = " | ".join(f"Day{k} = {k}" for k in range(1, 32))
+    dec_rows = [f"Row {i}: Item = DecItem{i} | {pad}" for i in range(2, 62)]
+    dec_rows.append(f"Row 62: Item = TOTAL | 14 Dec = 777 | {pad}")
+    nov_rows = [f"Row {i}: Item = NovItem{i} | {pad}" for i in range(2, 62)]
+    nov_rows.append(f"Row 62: Item = TOTAL | 14 Nov = 963 | {pad}")
+
+    hits = [
+        {"id": "c1", "document_id": "d-dec", "file_name": "Dec.xlsx", "file_type": "xlsx", "location_label": "Dec, Rows 2-62", "content": "\n".join(dec_rows)},
+        {"id": "c2", "document_id": "d-nov", "file_name": "Nov.xlsx", "file_type": "xlsx", "location_label": "Nov, Rows 2-62", "content": "\n".join(nov_rows)},
+    ]
+    sources = records.prepare_sources("find out how many Qty sold were on 14 Nov and on 14 Dec", hits, max_prompt_chars=12_000)
+    contents = [s["content"] for s in sources]
+    assert any("14 Dec = 777" in c for c in contents)
+    assert any("14 Nov = 963" in c for c in contents)
+

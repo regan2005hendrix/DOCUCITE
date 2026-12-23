@@ -225,14 +225,16 @@ AGGREGATION_OR_COMPARISON_RE = re.compile(
 )
 
 AGGREGATION_NOISE_WORDS = {
-    "above", "amount", "april", "august", "average", "avg", "below", "between", "bought",
-    "cost", "count", "date", "dates", "december", "end", "equal", "equals", "february",
-    "figure", "figures", "greater", "highest", "how", "inr", "item", "items", "january",
-    "july", "june", "last", "least", "less", "lowest", "many", "march", "max", "maximum",
-    "may", "min", "minimum", "month", "months", "more", "most", "november", "number",
-    "october", "paid", "pay", "paying", "people", "person", "price", "product", "products",
-    "purchase", "purchased", "purchases", "rs", "rupee", "rupees", "rupess", "september",
-    "service", "services", "starting", "sum", "summarize", "summary", "than", "till",
+    "above", "amount", "apr", "april", "aug", "august", "average", "avg", "below",
+    "between", "bought", "cost", "count", "date", "dates", "dec", "december", "end",
+    "equal", "equals", "feb", "february", "figure", "figures", "greater", "highest",
+    "how", "inr", "item", "items", "jan", "january", "jul", "july", "jun", "june",
+    "last", "least", "less", "lowest", "many", "mar", "march", "max", "maximum",
+    "may", "min", "minimum", "month", "months", "more", "most", "nov", "november",
+    "number", "oct", "october", "out", "paid", "pay", "paying", "people", "person",
+    "price", "product", "products", "purchase", "purchased", "purchases", "qty",
+    "quantity", "rs", "rupee", "rupees", "rupess", "sep", "september", "service",
+    "services", "sold", "starting", "sum", "summarize", "summary", "than", "till",
     "total", "under", "until", "user", "users", "value", "whole",
 }
 
@@ -249,6 +251,33 @@ def extract_entity_tokens(question: str) -> list[str]:
     ]
 
 
+def _is_summary_row(row: dict) -> bool:
+    return any(
+        val.strip().lower() in {"total", "grand total", "subtotal", "sub total"}
+        for _, val in row.get("fields", [])[:2]
+    )
+
+
+def _interleave_by_sheet(rows: list[dict]) -> list[dict]:
+    """Keep summary/total rows first, then interleave rows fairly across files/sheets."""
+    summary_rows = [r for r in rows if _is_summary_row(r)]
+    other_rows = [r for r in rows if not _is_summary_row(r)]
+    buckets: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for r in other_rows:
+        buckets[(str(r["file_name"]), r["sheet_name"] or "")].append(r)
+    ordered_buckets = [buckets[k] for k in sorted(buckets.keys())]
+    interleaved: list[dict] = list(summary_rows)
+    idx = 0
+    while True:
+        added = False
+        for b in ordered_buckets:
+            if idx < len(b):
+                interleaved.append(b[idx])
+                added = True
+        if not added:
+            break
+        idx += 1
+    return interleaved
 def prepare_sources(
     question: str,
     hits: list[dict],
@@ -305,6 +334,8 @@ def prepare_sources(
                     if matching:
                         tabular_rows = matching
         tabular_rows.sort(key=lambda r: (str(r["file_name"]), r["sheet_name"] or "", r["row_number"]))
+        if is_agg:
+            tabular_rows = _interleave_by_sheet(tabular_rows)
         effective_max = max(max_tabular, 500) if is_agg else max_tabular
         bounded_rows: list[dict] = []
         total_chars = 0
@@ -314,6 +345,7 @@ def prepare_sources(
                 break
             bounded_rows.append(row)
             total_chars += row_cost
+        bounded_rows.sort(key=lambda r: (str(r["file_name"]), r["sheet_name"] or "", r["row_number"]))
         tabular_rows = bounded_rows
 
     disambiguated_rows = _disambiguate_rows(tabular_rows, include_phone) if tabular_rows else []

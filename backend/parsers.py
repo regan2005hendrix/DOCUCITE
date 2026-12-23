@@ -243,7 +243,7 @@ def parse_file(name: str, data: bytes, ai=None) -> list[Chunk]:
                     sheet_rows.append((sheet_name, formatted))
             total = sum(len(rows) for _, rows in sheet_rows)
             batch_size = _tabular_batch_size(total, 15)
-            row_max_chars = 5000 if total > 600 else 1500
+            row_max_chars = 5000
             for sheet_name, formatted in sheet_rows:
                 chunks.extend(
                     chunk_table_rows(
@@ -265,7 +265,7 @@ def parse_file(name: str, data: bytes, ai=None) -> list[Chunk]:
             if values:
                 formatted.append((row_number, f"Row {row_number}: " + " | ".join(values)))
         batch_size = _tabular_batch_size(len(formatted), 25)
-        row_max_chars = 5000 if len(formatted) > 600 else 1500
+        row_max_chars = 5000
         chunks.extend(chunk_table_rows(formatted, max_rows=batch_size, max_chars=row_max_chars))
     elif ext == "docx":
         doc = Document(io.BytesIO(data))
