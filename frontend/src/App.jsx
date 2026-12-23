@@ -486,6 +486,7 @@ export default function App() {
   async function removeDoc(doc) {
     if (busy || !window.confirm(`Delete ${doc.file_name} and its indexed content?`)) return
     const prevDocs = documents
+    const prevChats = chats
     setDocuments((curr) => curr.filter((d) => d.id !== doc.id))
     setChats((curr) =>
       curr.map((c) => ({
@@ -499,6 +500,7 @@ export default function App() {
     } catch (e) {
       if (e.status === 404) return
       setDocuments(prevDocs)
+      setChats(prevChats)
       setError(e.message)
     }
   }
